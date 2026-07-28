@@ -7,6 +7,8 @@ public interface IDocumentValidationService
     Task<DocumentValidationResult> ValidateAsync(
         DocumentUploadRequest request,
         CancellationToken cancellationToken = default);
+
+    DocumentValidationResult ValidateMetadata(DocumentMetadataUpdateRequest request);
 }
 
 public sealed class DocumentValidationService : IDocumentValidationService
@@ -62,23 +64,8 @@ public sealed class DocumentValidationService : IDocumentValidationService
             errors.Add("The file exceeds the 25 MB limit.");
         }
 
-        var title = request.Title.Trim();
-        if (title.Length is < 1 or > 255)
-        {
-            errors.Add("A title between 1 and 255 characters is required.");
-        }
-
-        var description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim();
-        if (description?.Length > 2000)
-        {
-            errors.Add("The description cannot exceed 2,000 characters.");
-        }
-
-        if (!DocumentCategories.All.Contains(request.Category))
-        {
-            errors.Add("A valid document category is required.");
-        }
-
+        var (title, description) = ValidateTitleDescriptionAndCategory(
+            request.Title, request.Description, request.Category, errors);
         var normalizedTags = NormalizeTags(request.Tags, errors);
 
         if (fileRule is not null && request.FileSizeBytes is > 0 and <= MaximumFileSizeBytes)
@@ -99,6 +86,51 @@ public sealed class DocumentValidationService : IDocumentValidationService
             description,
             normalizedTags,
             errors);
+    }
+
+    public DocumentValidationResult ValidateMetadata(DocumentMetadataUpdateRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var errors = new List<string>();
+        var (title, description) = ValidateTitleDescriptionAndCategory(
+            request.Title, request.Description, request.Category, errors);
+        var normalizedTags = NormalizeTags(request.Tags, errors);
+
+        return new(
+            errors.Count == 0,
+            null,
+            null,
+            null,
+            title,
+            description,
+            normalizedTags,
+            errors);
+    }
+
+    private static (string Title, string? Description) ValidateTitleDescriptionAndCategory(
+        string title,
+        string? description,
+        string category,
+        ICollection<string> errors)
+    {
+        var trimmedTitle = title.Trim();
+        if (trimmedTitle.Length is < 1 or > 255)
+        {
+            errors.Add("A title between 1 and 255 characters is required.");
+        }
+
+        var trimmedDescription = string.IsNullOrWhiteSpace(description) ? null : description.Trim();
+        if (trimmedDescription?.Length > 2000)
+        {
+            errors.Add("The description cannot exceed 2,000 characters.");
+        }
+
+        if (!DocumentCategories.All.Contains(category))
+        {
+            errors.Add("A valid document category is required.");
+        }
+
+        return (trimmedTitle, trimmedDescription);
     }
 
     private static IReadOnlyList<string> NormalizeTags(

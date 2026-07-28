@@ -50,6 +50,68 @@ public sealed record DocumentListItem(
     bool CanDelete,
     bool CanShare);
 
+public sealed class DocumentMetadataUpdateRequest
+{
+    public required string Title { get; init; }
+    public string? Description { get; init; }
+    public required string Category { get; init; }
+    public IReadOnlyCollection<string> Tags { get; init; } = [];
+}
+
+public sealed class DocumentReplaceRequest
+{
+    public required Stream Content { get; init; }
+    public required string OriginalFileName { get; init; }
+    public required string DeclaredContentType { get; init; }
+    public required long FileSizeBytes { get; init; }
+}
+
+public sealed record DocumentOperationResult(bool Succeeded, string Message)
+{
+    public static DocumentOperationResult NotFound() => new(false, "The document was not found.");
+}
+
+public sealed record DocumentEditableMetadata(
+    int DocumentId,
+    string Title,
+    string? Description,
+    string Category,
+    IReadOnlyList<string> Tags);
+
+public enum DocumentContentMode
+{
+    Download,
+    Preview
+}
+
+public enum DocumentContentStatus
+{
+    Success,
+    NotFound,
+    UnsupportedPreviewType
+}
+
+public sealed record DocumentContentResult(
+    DocumentContentStatus Status,
+    Stream? Content,
+    string? ContentType,
+    string? FileName,
+    long FileSizeBytes)
+{
+    public static readonly IReadOnlySet<string> PreviewableContentTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "application/pdf",
+        "image/jpeg",
+        "image/png"
+    };
+
+    public static DocumentContentResult NotFound() =>
+        new(DocumentContentStatus.NotFound, null, null, null, 0);
+
+    public static DocumentContentResult UnsupportedPreviewType() =>
+        new(DocumentContentStatus.UnsupportedPreviewType, null, null, null, 0);
+}
+
 public sealed class DocumentQuery
 {
     public DocumentView View { get; init; } = DocumentView.Mine;

@@ -133,6 +133,9 @@ public sealed class DocumentUploadServiceTests
                 ["TEST"],
                 []));
         }
+
+        public DocumentValidationResult ValidateMetadata(DocumentMetadataUpdateRequest request) =>
+            new(true, null, null, null, request.Title, request.Description, [], []);
     }
 
     private sealed class RecordingScanner(List<string> operations) : IMalwareScanService

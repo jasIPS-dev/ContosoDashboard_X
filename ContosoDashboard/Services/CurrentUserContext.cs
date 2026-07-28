@@ -15,16 +15,36 @@ public sealed class CurrentUserContext : ICurrentUserContext
     public const string DepartmentClaimType = "Department";
 
     private readonly AuthenticationStateProvider _authenticationStateProvider;
+    private readonly IHttpContextAccessor _httpContextAccessor;
 
-    public CurrentUserContext(AuthenticationStateProvider authenticationStateProvider)
+    public CurrentUserContext(
+        AuthenticationStateProvider authenticationStateProvider,
+        IHttpContextAccessor httpContextAccessor)
     {
         _authenticationStateProvider = authenticationStateProvider;
+        _httpContextAccessor = httpContextAccessor;
     }
 
     public async Task<CurrentUser?> GetCurrentUserAsync()
     {
-        var state = await _authenticationStateProvider.GetAuthenticationStateAsync();
-        return Parse(state.User);
+        // Controller (HTTP) requests carry the authenticated principal on the HttpContext;
+        // Blazor circuits fall back to the circuit's authentication state.
+        var httpContextUser = _httpContextAccessor.HttpContext?.User;
+        if (httpContextUser is not null && Parse(httpContextUser) is { } currentUser)
+        {
+            return currentUser;
+        }
+
+        try
+        {
+            var state = await _authenticationStateProvider.GetAuthenticationStateAsync();
+            return Parse(state.User);
+        }
+        catch (InvalidOperationException)
+        {
+            // No circuit authentication state is available outside an active circuit; fail closed.
+            return null;
+        }
     }
 
     public static CurrentUser? Parse(ClaimsPrincipal principal)

@@ -106,15 +106,15 @@
 
 ### Tests for User Story 3
 
-- [ ] T032 [P] [US3] Add red authenticated endpoint tests for download/preview MIME and disposition headers, `415` fallback, anonymous challenge, and indistinguishable missing/unauthorized `404` responses in `ContosoDashboard.Tests/Integration/Controllers/DocumentsControllerTests.cs`
-- [ ] T033 [P] [US3] Add red tests for owner/Team Lead/Project Manager/Administrator edit-replace-delete permissions, replacement compensation, delete rollback, and retained activities in `ContosoDashboard.Tests/Integration/Services/DocumentLifecycleTests.cs`
+- [X] T032 [P] [US3] Add red authenticated endpoint tests for download/preview MIME and disposition headers, `415` fallback, anonymous challenge, and indistinguishable missing/unauthorized `404` responses in `ContosoDashboard.Tests/Integration/Controllers/DocumentsControllerTests.cs`
+- [X] T033 [P] [US3] Add red tests for owner/Team Lead/Project Manager/Administrator edit-replace-delete permissions, replacement compensation, delete rollback, and retained activities in `ContosoDashboard.Tests/Integration/Services/DocumentLifecycleTests.cs`
 
 ### Implementation for User Story 3
 
-- [ ] T034 [US3] Implement authorized content-open, metadata edit, scanned replacement swap, and compensating hard-delete workflows in `ContosoDashboard/Services/DocumentService.cs`
-- [ ] T035 [US3] Implement authenticated download and PDF/JPEG/PNG preview endpoints with no path disclosure, private no-store headers, safe filenames, and successful Download activity insertion in `ContosoDashboard/Controllers/DocumentsController.cs`
-- [ ] T036 [US3] Add metadata edit, file replacement, preview/download, and permanent-delete confirmation workflows to `ContosoDashboard/Pages/Documents.razor`
-- [ ] T037 [US3] Run the US3 tests and verify endpoint IDOR, preview/download, replacement, delete rollback, and audit-retention scenarios from `specs/001-document-upload-management/quickstart.md`
+- [X] T034 [US3] Implement authorized content-open, metadata edit, scanned replacement swap, and compensating hard-delete workflows in `ContosoDashboard/Services/DocumentService.cs`
+- [X] T035 [US3] Implement authenticated download and PDF/JPEG/PNG preview endpoints with no path disclosure, private no-store headers, safe filenames, and successful Download activity insertion in `ContosoDashboard/Controllers/DocumentsController.cs`
+- [X] T036 [US3] Add metadata edit, file replacement, preview/download, and permanent-delete confirmation workflows to `ContosoDashboard/Pages/Documents.razor`
+- [X] T037 [US3] Run the US3 tests and verify endpoint IDOR, preview/download, replacement, delete rollback, and audit-retention scenarios from `specs/001-document-upload-management/quickstart.md`
 
 **Checkpoint**: User Story 3 independently completes the secure live document lifecycle while preserving immutable historical activity.
 

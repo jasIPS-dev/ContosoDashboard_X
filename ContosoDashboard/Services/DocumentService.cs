@@ -1,6 +1,7 @@
 using ContosoDashboard.Models;
 using ContosoDashboard.Data;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 
 namespace ContosoDashboard.Services;
 
@@ -13,6 +14,29 @@ public interface IDocumentService
     Task<IReadOnlyList<DocumentListItem>> SearchAsync(
         DocumentQuery query,
         CancellationToken cancellationToken = default);
+
+    Task<DocumentContentResult> GetContentAsync(
+        int documentId,
+        DocumentContentMode mode,
+        CancellationToken cancellationToken = default);
+
+    Task<DocumentEditableMetadata?> GetEditableMetadataAsync(
+        int documentId,
+        CancellationToken cancellationToken = default);
+
+    Task<DocumentOperationResult> UpdateMetadataAsync(
+        int documentId,
+        DocumentMetadataUpdateRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task<DocumentOperationResult> ReplaceFileAsync(
+        int documentId,
+        DocumentReplaceRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task<DocumentOperationResult> DeleteAsync(
+        int documentId,
+        CancellationToken cancellationToken = default);
 }
 
 public sealed class DocumentService : IDocumentService
@@ -22,19 +46,22 @@ public sealed class DocumentService : IDocumentService
     private readonly IMalwareScanService _malwareScanner;
     private readonly IDocumentValidationService _validationService;
     private readonly ICurrentUserContext _currentUserContext;
+    private readonly bool _virusScanningEnabled;
 
     public DocumentService(
         ApplicationDbContext context,
         IFileStorageService fileStorage,
         IMalwareScanService malwareScanner,
         IDocumentValidationService validationService,
-        ICurrentUserContext currentUserContext)
+        ICurrentUserContext currentUserContext,
+        IConfiguration configuration)
     {
         _context = context;
         _fileStorage = fileStorage;
         _malwareScanner = malwareScanner;
         _validationService = validationService;
         _currentUserContext = currentUserContext;
+        _virusScanningEnabled = configuration.GetValue<bool>("VirusScanning:Enabled", defaultValue: true);
     }
 
     public async Task<IReadOnlyList<DocumentUploadResult>> UploadAsync(
@@ -95,18 +122,7 @@ public sealed class DocumentService : IDocumentService
             StringComparison.Ordinal);
         var department = currentUser.Department;
 
-        var documents = _context.Documents
-            .AsNoTracking()
-            .Where(document =>
-                isAdministrator ||
-                document.UploadedByUserId == currentUser.UserId ||
-                (document.ProjectId != null &&
-                    (document.Project!.ProjectManagerId == currentUser.UserId ||
-                     document.Project.ProjectMembers.Any(member => member.UserId == currentUser.UserId))) ||
-                document.Shares.Any(share =>
-                    share.RecipientUserId == currentUser.UserId ||
-                    (department != null && share.RecipientDepartment == department)) ||
-                (isTeamLead && department != null && document.UploadedByUser.Department == department));
+        var documents = QueryDocumentsViewableBy(currentUser).AsNoTracking();
 
         documents = query.View switch
         {
@@ -180,6 +196,395 @@ public sealed class DocumentService : IDocumentService
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<DocumentContentResult> GetContentAsync(
+        int documentId,
+        DocumentContentMode mode,
+        CancellationToken cancellationToken = default)
+    {
+        var currentUser = await _currentUserContext.GetCurrentUserAsync();
+        if (currentUser is null || documentId <= 0)
+        {
+            return DocumentContentResult.NotFound();
+        }
+
+        var document = await QueryDocumentsViewableBy(currentUser)
+            .AsNoTracking()
+            .Where(candidate => candidate.DocumentId == documentId)
+            .Select(candidate => new
+            {
+                candidate.DocumentId,
+                candidate.Title,
+                candidate.OriginalFileName,
+                candidate.StorageKey,
+                candidate.ContentType,
+                candidate.FileSizeBytes,
+                candidate.UploadedByUserId
+            })
+            .SingleOrDefaultAsync(cancellationToken);
+        if (document is null)
+        {
+            return DocumentContentResult.NotFound();
+        }
+
+        if (mode == DocumentContentMode.Preview &&
+            !DocumentContentResult.PreviewableContentTypes.Contains(document.ContentType))
+        {
+            return DocumentContentResult.UnsupportedPreviewType();
+        }
+
+        var content = await _fileStorage.OpenReadAsync(document.StorageKey, cancellationToken);
+        if (content is null)
+        {
+            return DocumentContentResult.NotFound();
+        }
+
+        try
+        {
+            _context.DocumentActivities.Add(new DocumentActivity
+            {
+                DocumentId = document.DocumentId,
+                DocumentTitleSnapshot = document.Title,
+                OriginalFileNameSnapshot = document.OriginalFileName,
+                ContentTypeSnapshot = document.ContentType,
+                UploaderUserIdSnapshot = document.UploadedByUserId,
+                ActorUserId = currentUser.UserId,
+                Action = DocumentActivityActions.Download,
+                OccurredAtUtc = DateTime.UtcNow
+            });
+            await _context.SaveChangesAsync(cancellationToken);
+        }
+        catch
+        {
+            // Fail closed: content access is only successful when its Download activity is recorded.
+            await content.DisposeAsync();
+            _context.ChangeTracker.Clear();
+            throw;
+        }
+
+        return new(
+            DocumentContentStatus.Success,
+            content,
+            document.ContentType,
+            document.OriginalFileName,
+            document.FileSizeBytes);
+    }
+
+    public async Task<DocumentEditableMetadata?> GetEditableMetadataAsync(
+        int documentId,
+        CancellationToken cancellationToken = default)
+    {
+        var currentUser = await _currentUserContext.GetCurrentUserAsync();
+        if (currentUser is null || documentId <= 0)
+        {
+            return null;
+        }
+
+        return await QueryDocumentsEditableBy(currentUser)
+            .AsNoTracking()
+            .Where(document => document.DocumentId == documentId)
+            .Select(document => new DocumentEditableMetadata(
+                document.DocumentId,
+                document.Title,
+                document.Description,
+                document.Category,
+                document.Tags.Select(tag => tag.Value).ToList()))
+            .SingleOrDefaultAsync(cancellationToken);
+    }
+
+    public async Task<DocumentOperationResult> UpdateMetadataAsync(
+        int documentId,
+        DocumentMetadataUpdateRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var currentUser = await _currentUserContext.GetCurrentUserAsync();
+        if (currentUser is null || documentId <= 0)
+        {
+            return DocumentOperationResult.NotFound();
+        }
+
+        var document = await QueryDocumentsEditableBy(currentUser)
+            .Include(candidate => candidate.Tags)
+            .SingleOrDefaultAsync(candidate => candidate.DocumentId == documentId, cancellationToken);
+        if (document is null)
+        {
+            return DocumentOperationResult.NotFound();
+        }
+
+        var validation = _validationService.ValidateMetadata(request);
+        if (!validation.IsValid)
+        {
+            return new(false, string.Join(" ", validation.Errors));
+        }
+
+        document.Title = validation.NormalizedTitle!;
+        document.Description = validation.NormalizedDescription;
+        document.Category = request.Category;
+        document.UpdatedAtUtc = DateTime.UtcNow;
+        document.Tags.Clear();
+        foreach (var tag in validation.NormalizedTags)
+        {
+            document.Tags.Add(new DocumentTag { Value = tag, NormalizedValue = tag });
+        }
+
+        try
+        {
+            await _context.SaveChangesAsync(cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            _context.ChangeTracker.Clear();
+            return new(false, "The document could not be updated.");
+        }
+
+        return new(true, "Document metadata updated.");
+    }
+
+    public async Task<DocumentOperationResult> ReplaceFileAsync(
+        int documentId,
+        DocumentReplaceRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var currentUser = await _currentUserContext.GetCurrentUserAsync();
+        if (currentUser is null || documentId <= 0)
+        {
+            return DocumentOperationResult.NotFound();
+        }
+
+        var document = await QueryDocumentsManageableBy(currentUser)
+            .SingleOrDefaultAsync(candidate => candidate.DocumentId == documentId, cancellationToken);
+        if (document is null)
+        {
+            return DocumentOperationResult.NotFound();
+        }
+
+        StagedUpload? stagedUpload = null;
+        string? promotedStorageKey = null;
+        try
+        {
+            if (request.Content.CanSeek)
+            {
+                request.Content.Position = 0;
+            }
+
+            stagedUpload = await _fileStorage.StageAsync(request.Content, cancellationToken);
+            var validation = await _validationService.ValidateAsync(new DocumentUploadRequest
+            {
+                Content = request.Content,
+                OriginalFileName = request.OriginalFileName,
+                DeclaredContentType = request.DeclaredContentType,
+                FileSizeBytes = request.FileSizeBytes,
+                Title = document.Title,
+                Description = document.Description,
+                Category = document.Category,
+                ProjectId = document.ProjectId,
+                Tags = []
+            }, cancellationToken);
+            if (!validation.IsValid)
+            {
+                return new(false, string.Join(" ", validation.Errors));
+            }
+
+            if (_virusScanningEnabled)
+            {
+                var scanResult = await _malwareScanner.ScanAsync(stagedUpload.FullPath, cancellationToken);
+                if (!scanResult.IsClean)
+                {
+                    return new(false, scanResult.Message);
+                }
+            }
+
+            promotedStorageKey = await _fileStorage.PromoteAsync(
+                stagedUpload,
+                document.UploadedByUserId,
+                document.ProjectId,
+                validation.CanonicalExtension!,
+                cancellationToken);
+
+            var previousStorageKey = document.StorageKey;
+            document.StorageKey = promotedStorageKey;
+            document.OriginalFileName = validation.SafeOriginalFileName!;
+            document.ContentType = validation.ValidatedContentType!;
+            document.FileExtension = validation.CanonicalExtension!;
+            document.FileSizeBytes = request.FileSizeBytes;
+            document.UpdatedAtUtc = DateTime.UtcNow;
+            await _context.SaveChangesAsync(cancellationToken);
+
+            try
+            {
+                await _fileStorage.DeleteAsync(previousStorageKey, CancellationToken.None);
+            }
+            catch
+            {
+                // The swap already committed; stale-file cleanup logging is added in the hardening phase.
+            }
+
+            return new(true, "The document file was replaced.");
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            _context.ChangeTracker.Clear();
+            if (promotedStorageKey is not null)
+            {
+                try
+                {
+                    await _fileStorage.DeleteAsync(promotedStorageKey, CancellationToken.None);
+                }
+                catch
+                {
+                    // Compensation is best-effort; the previous file and metadata remain authoritative.
+                }
+            }
+
+            return new(false, "The document file could not be replaced.");
+        }
+        finally
+        {
+            if (stagedUpload is not null)
+            {
+                try
+                {
+                    await _fileStorage.CleanupAsync(stagedUpload);
+                }
+                catch
+                {
+                    // Cleanup is best-effort here and is logged during cross-cutting hardening.
+                }
+            }
+        }
+    }
+
+    public async Task<DocumentOperationResult> DeleteAsync(
+        int documentId,
+        CancellationToken cancellationToken = default)
+    {
+        var currentUser = await _currentUserContext.GetCurrentUserAsync();
+        if (currentUser is null || documentId <= 0)
+        {
+            return DocumentOperationResult.NotFound();
+        }
+
+        var document = await QueryDocumentsManageableBy(currentUser)
+            .SingleOrDefaultAsync(candidate => candidate.DocumentId == documentId, cancellationToken);
+        if (document is null)
+        {
+            return DocumentOperationResult.NotFound();
+        }
+
+        var stagedDeletion = await _fileStorage.MoveForDeletionAsync(document.StorageKey, cancellationToken);
+        try
+        {
+            _context.DocumentActivities.Add(new DocumentActivity
+            {
+                DocumentId = document.DocumentId,
+                DocumentTitleSnapshot = document.Title,
+                OriginalFileNameSnapshot = document.OriginalFileName,
+                ContentTypeSnapshot = document.ContentType,
+                UploaderUserIdSnapshot = document.UploadedByUserId,
+                ActorUserId = currentUser.UserId,
+                Action = DocumentActivityActions.Delete,
+                OccurredAtUtc = DateTime.UtcNow
+            });
+            _context.Documents.Remove(document);
+
+            // One SaveChanges = one database transaction: the retained Delete activity and the
+            // cascading removal of live metadata commit or roll back together.
+            await _context.SaveChangesAsync(cancellationToken);
+        }
+        catch
+        {
+            _context.ChangeTracker.Clear();
+            if (stagedDeletion is not null)
+            {
+                try
+                {
+                    await _fileStorage.RestoreAsync(stagedDeletion, CancellationToken.None);
+                }
+                catch
+                {
+                    // Restore failures are surfaced through hardening-phase logging.
+                }
+            }
+
+            if (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+
+            return new(false, "The document could not be deleted.");
+        }
+
+        if (stagedDeletion is not null)
+        {
+            try
+            {
+                await _fileStorage.CleanupAsync(stagedDeletion);
+            }
+            catch
+            {
+                // The live document is already gone; leftover staging cleanup is logged later.
+            }
+        }
+
+        return new(true, "The document was permanently deleted.");
+    }
+
+    private IQueryable<Models.Document> QueryDocumentsViewableBy(CurrentUser currentUser)
+    {
+        var userId = currentUser.UserId;
+        var department = currentUser.Department;
+        var isAdministrator = HasRole(currentUser, UserRole.Administrator);
+        var isTeamLead = HasRole(currentUser, UserRole.TeamLead);
+
+        return _context.Documents.Where(document =>
+            isAdministrator ||
+            document.UploadedByUserId == userId ||
+            (document.ProjectId != null &&
+                (document.Project!.ProjectManagerId == userId ||
+                 document.Project.ProjectMembers.Any(member => member.UserId == userId))) ||
+            document.Shares.Any(share =>
+                share.RecipientUserId == userId ||
+                (department != null && share.RecipientDepartment == department)) ||
+            (isTeamLead && department != null && document.UploadedByUser.Department == department));
+    }
+
+    private IQueryable<Models.Document> QueryDocumentsEditableBy(CurrentUser currentUser)
+    {
+        var userId = currentUser.UserId;
+        var department = currentUser.Department;
+        var isAdministrator = HasRole(currentUser, UserRole.Administrator);
+        var isTeamLead = HasRole(currentUser, UserRole.TeamLead);
+
+        return _context.Documents.Where(document =>
+            isAdministrator ||
+            document.UploadedByUserId == userId ||
+            (isTeamLead && department != null && document.UploadedByUser.Department == department) ||
+            (document.ProjectId != null && document.Project!.ProjectManagerId == userId));
+    }
+
+    private IQueryable<Models.Document> QueryDocumentsManageableBy(CurrentUser currentUser)
+    {
+        var userId = currentUser.UserId;
+        var isAdministrator = HasRole(currentUser, UserRole.Administrator);
+
+        return _context.Documents.Where(document =>
+            isAdministrator ||
+            document.UploadedByUserId == userId ||
+            (document.ProjectId != null && document.Project!.ProjectManagerId == userId));
+    }
+
+    private static bool HasRole(CurrentUser currentUser, UserRole role) =>
+        string.Equals(currentUser.Role, role.ToString(), StringComparison.Ordinal);
+
     private async Task<DocumentUploadResult> UploadOneAsync(
         DocumentUploadRequest request,
         CurrentUser currentUser,
@@ -202,10 +607,13 @@ public sealed class DocumentService : IDocumentService
                 return Failure(request, string.Join(" ", validation.Errors));
             }
 
-            var scanResult = await _malwareScanner.ScanAsync(stagedUpload.FullPath, cancellationToken);
-            if (!scanResult.IsClean)
+            if (_virusScanningEnabled)
             {
-                return Failure(request, scanResult.Message);
+                var scanResult = await _malwareScanner.ScanAsync(stagedUpload.FullPath, cancellationToken);
+                if (!scanResult.IsClean)
+                {
+                    return Failure(request, scanResult.Message);
+                }
             }
 
             promotedStorageKey = await _fileStorage.PromoteAsync(

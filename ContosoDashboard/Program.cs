@@ -121,3 +121,8 @@ app.MapBlazorHub();
 app.MapFallbackToPage("/_Host");
 
 app.Run();
+
+/// <summary>
+/// Exposes the application entry point to WebApplicationFactory-based integration tests.
+/// </summary>
+public partial class Program;

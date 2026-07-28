@@ -91,6 +91,14 @@
     <div class="alert alert-danger" role="alert">@_error</div>
 }
 
+@if (!string.IsNullOrWhiteSpace(_actionMessage))
+{
+    <div class="alert @(_actionSucceeded ? "alert-success" : "alert-danger") alert-dismissible" role="alert">
+        @_actionMessage
+        <button type="button" class="btn-close" aria-label="Dismiss message" @onclick="() => _actionMessage = null"></button>
+    </div>
+}
+
 <section aria-live="polite" aria-busy="@_isLoading" style="min-height: 20rem;">
     @if (_isLoading)
     {
@@ -117,7 +125,7 @@
                         <th>Uploader</th>
                         <th>Uploaded</th>
                         <th class="text-end">Size</th>
-                        <th>Access</th>
+                        <th>Actions</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -142,7 +150,55 @@
                             <td>@document.UploadedByName</td>
                             <td>@document.UploadedAtUtc.ToLocalTime().ToString("MMM d, yyyy")</td>
                             <td class="text-end text-nowrap">@FormatFileSize(document.FileSizeBytes)</td>
-                            <td><span class="badge @AccessClass(document)">@AccessLabel(document)</span></td>
+                            <td class="text-nowrap">
+                                @if (IsPreviewable(document.ContentType))
+                                {
+                                    <a class="btn btn-sm btn-outline-secondary me-1"
+                                       href="/api/documents/@document.DocumentId/preview"
+                                       target="_blank"
+                                       rel="noopener"
+                                       title="Preview @document.Title">
+                                        <span class="bi bi-eye" aria-hidden="true"></span>
+                                        <span class="visually-hidden">Preview @document.Title</span>
+                                    </a>
+                                }
+                                <a class="btn btn-sm btn-outline-secondary me-1"
+                                   href="/api/documents/@document.DocumentId/download"
+                                   title="Download @document.Title">
+                                    <span class="bi bi-download" aria-hidden="true"></span>
+                                    <span class="visually-hidden">Download @document.Title</span>
+                                </a>
+                                @if (document.CanEditMetadata)
+                                {
+                                    <button type="button"
+                                            class="btn btn-sm btn-outline-primary me-1"
+                                            title="Edit metadata for @document.Title"
+                                            @onclick="() => OpenEditModalAsync(document)">
+                                        <span class="bi bi-pencil" aria-hidden="true"></span>
+                                        <span class="visually-hidden">Edit @document.Title</span>
+                                    </button>
+                                }
+                                @if (document.CanReplace)
+                                {
+                                    <button type="button"
+                                            class="btn btn-sm btn-outline-primary me-1"
+                                            title="Replace file for @document.Title"
+                                            @onclick="() => OpenReplaceModal(document)">
+                                        <span class="bi bi-arrow-repeat" aria-hidden="true"></span>
+                                        <span class="visually-hidden">Replace @document.Title</span>
+                                    </button>
+                                }
+                                @if (document.CanDelete)
+                                {
+                                    <button type="button"
+                                            class="btn btn-sm btn-outline-danger"
+                                            title="Delete @document.Title"
+                                            @onclick="() => OpenDeleteModal(document)">
+                                        <span class="bi bi-trash" aria-hidden="true"></span>
+                                        <span class="visually-hidden">Delete @document.Title</span>
+                                    </button>
+                                }
+                            </td>
                         </tr>
                     }
                 </tbody>
@@ -150,6 +206,138 @@
         </div>
     }
 </section>
+
+@if (_editTarget is not null)
+{
+    <div class="modal d-block" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="edit-document-title">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 class="modal-title h5" id="edit-document-title">Edit metadata</h2>
+                    <button type="button" class="btn-close" aria-label="Close" @onclick="CloseModals" disabled="@_isSaving"></button>
+                </div>
+                <div class="modal-body">
+                    @if (!string.IsNullOrWhiteSpace(_modalError))
+                    {
+                        <div class="alert alert-danger" role="alert">@_modalError</div>
+                    }
+                    <div class="mb-3">
+                        <label class="form-label" for="edit-title">Title</label>
+                        <input id="edit-title" class="form-control" maxlength="255" @bind="_editTitle" />
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label" for="edit-description">Description</label>
+                        <textarea id="edit-description" class="form-control" rows="3" maxlength="2000" @bind="_editDescription"></textarea>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label" for="edit-category">Category</label>
+                        <select id="edit-category" class="form-select" @bind="_editCategory">
+                            @foreach (var category in DocumentCategories.All)
+                            {
+                                <option value="@category">@category</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="mb-0">
+                        <label class="form-label" for="edit-tags">Tags (comma separated)</label>
+                        <input id="edit-tags" class="form-control" @bind="_editTags" placeholder="budget, q3" />
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" @onclick="CloseModals" disabled="@_isSaving">Cancel</button>
+                    <button type="button" class="btn btn-primary" @onclick="SaveMetadataAsync" disabled="@_isSaving">
+                        @if (_isSaving)
+                        {
+                            <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+                        }
+                        Save changes
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="modal-backdrop show"></div>
+}
+
+@if (_replaceTarget is not null)
+{
+    <div class="modal d-block" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="replace-document-title">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 class="modal-title h5" id="replace-document-title">Replace file</h2>
+                    <button type="button" class="btn-close" aria-label="Close" @onclick="CloseModals" disabled="@_isSaving"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="mb-2">
+                        Upload a new file for <strong>@_replaceTarget.Title</strong>. The document keeps its title,
+                        description, category, tags, and sharing; only the stored file changes after it passes
+                        validation and a malware scan.
+                    </p>
+                    @if (!string.IsNullOrWhiteSpace(_modalError))
+                    {
+                        <div class="alert alert-danger" role="alert">@_modalError</div>
+                    }
+                    <InputFile @key="_replaceInputKey" class="form-control" OnChange="OnReplacementSelected" accept="@SupportedExtensions" />
+                    @if (_replacementFile is not null)
+                    {
+                        <p class="form-text mb-0">Selected: @_replacementFile.Name (@FormatFileSize(_replacementFile.Size))</p>
+                    }
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" @onclick="CloseModals" disabled="@_isSaving">Cancel</button>
+                    <button type="button" class="btn btn-primary" @onclick="ReplaceFileAsync" disabled="@(_isSaving || _replacementFile is null)">
+                        @if (_isSaving)
+                        {
+                            <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+                        }
+                        Replace file
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="modal-backdrop show"></div>
+}
+
+@if (_deleteTarget is not null)
+{
+    <div class="modal d-block" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="delete-document-title">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 class="modal-title h5" id="delete-document-title">Delete document</h2>
+                    <button type="button" class="btn-close" aria-label="Close" @onclick="CloseModals" disabled="@_isSaving"></button>
+                </div>
+                <div class="modal-body">
+                    @if (!string.IsNullOrWhiteSpace(_modalError))
+                    {
+                        <div class="alert alert-danger" role="alert">@_modalError</div>
+                    }
+                    <p class="mb-2">
+                        You are about to permanently delete <strong>@_deleteTarget.Title</strong>
+                        (@_deleteTarget.OriginalFileName).
+                    </p>
+                    <p class="mb-0 text-danger">
+                        This permanently removes the file and its live metadata and cannot be undone.
+                        Audit history is retained.
+                    </p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" @onclick="CloseModals" disabled="@_isSaving">Cancel</button>
+                    <button type="button" class="btn btn-danger" @onclick="DeleteDocumentAsync" disabled="@_isSaving">
+                        @if (_isSaving)
+                        {
+                            <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+                        }
+                        Permanently delete
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="modal-backdrop show"></div>
+}
 
 @code {
     private static readonly (DocumentView View, string Label)[] Tabs =
@@ -235,19 +423,231 @@
         }
     }
 
-    private static string AccessLabel(DocumentListItem document) => document switch
-    {
-        { CanDelete: true } => "Manage",
-        { CanEditMetadata: true } => "Edit metadata",
-        _ => "Read only"
-    };
+    private const long MaximumFileSizeBytes = 25 * 1024 * 1024;
+    private const string SupportedExtensions = ".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.jpg,.jpeg,.png";
 
-    private static string AccessClass(DocumentListItem document) => document switch
+    private string? _actionMessage;
+    private bool _actionSucceeded;
+    private string? _modalError;
+    private bool _isSaving;
+
+    private DocumentListItem? _editTarget;
+    private string _editTitle = string.Empty;
+    private string? _editDescription;
+    private string _editCategory = DocumentCategories.Other;
+    private string _editTags = string.Empty;
+
+    private DocumentListItem? _replaceTarget;
+    private IBrowserFile? _replacementFile;
+    private Guid _replaceInputKey = Guid.NewGuid();
+
+    private DocumentListItem? _deleteTarget;
+
+    private static bool IsPreviewable(string contentType) =>
+        DocumentContentResult.PreviewableContentTypes.Contains(contentType);
+
+    private async Task OpenEditModalAsync(DocumentListItem document)
     {
-        { CanDelete: true } => "text-bg-primary",
-        { CanEditMetadata: true } => "text-bg-info",
-        _ => "text-bg-secondary"
-    };
+        _actionMessage = null;
+        _modalError = null;
+        try
+        {
+            var metadata = await DocumentService.GetEditableMetadataAsync(document.DocumentId);
+            if (metadata is null)
+            {
+                ShowActionResult(false, "The document is no longer available for editing.");
+                return;
+            }
+
+            _editTitle = metadata.Title;
+            _editDescription = metadata.Description;
+            _editCategory = metadata.Category;
+            _editTags = string.Join(", ", metadata.Tags);
+            _editTarget = document;
+        }
+        catch
+        {
+            ShowActionResult(false, "The document details could not be loaded.");
+        }
+    }
+
+    private async Task SaveMetadataAsync()
+    {
+        if (_editTarget is null || _isSaving)
+        {
+            return;
+        }
+
+        _isSaving = true;
+        _modalError = null;
+        try
+        {
+            var result = await DocumentService.UpdateMetadataAsync(_editTarget.DocumentId, new DocumentMetadataUpdateRequest
+            {
+                Title = _editTitle,
+                Description = _editDescription,
+                Category = _editCategory,
+                Tags = ParseTags(_editTags)
+            });
+
+            if (result.Succeeded)
+            {
+                CloseModals();
+                ShowActionResult(true, result.Message);
+                await LoadAsync();
+            }
+            else
+            {
+                _modalError = result.Message;
+            }
+        }
+        catch
+        {
+            _modalError = "The metadata could not be saved.";
+        }
+        finally
+        {
+            _isSaving = false;
+        }
+    }
+
+    private void OpenReplaceModal(DocumentListItem document)
+    {
+        _actionMessage = null;
+        _modalError = null;
+        _replacementFile = null;
+        _replaceInputKey = Guid.NewGuid();
+        _replaceTarget = document;
+    }
+
+    private void OnReplacementSelected(InputFileChangeEventArgs args)
+    {
+        _modalError = null;
+        _replacementFile = args.File;
+        if (_replacementFile.Size > MaximumFileSizeBytes)
+        {
+            _modalError = "The selected file exceeds the 25 MB limit.";
+        }
+    }
+
+    private async Task ReplaceFileAsync()
+    {
+        if (_replaceTarget is null || _replacementFile is null || _isSaving)
+        {
+            return;
+        }
+
+        if (_replacementFile.Size > MaximumFileSizeBytes)
+        {
+            _modalError = "The selected file exceeds the 25 MB limit.";
+            return;
+        }
+
+        _isSaving = true;
+        _modalError = null;
+        try
+        {
+            // Copy to a bounded MemoryStream immediately so the browser-file reference
+            // is not used after this handler completes.
+            await using var content = new MemoryStream((int)_replacementFile.Size);
+            await _replacementFile.OpenReadStream(MaximumFileSizeBytes).CopyToAsync(content);
+            content.Position = 0;
+
+            var result = await DocumentService.ReplaceFileAsync(_replaceTarget.DocumentId, new DocumentReplaceRequest
+            {
+                Content = content,
+                OriginalFileName = _replacementFile.Name,
+                DeclaredContentType = _replacementFile.ContentType,
+                FileSizeBytes = _replacementFile.Size
+            });
+
+            if (result.Succeeded)
+            {
+                CloseModals();
+                ShowActionResult(true, result.Message);
+                await LoadAsync();
+            }
+            else
+            {
+                _modalError = result.Message;
+            }
+        }
+        catch
+        {
+            _modalError = "The file could not be replaced.";
+        }
+        finally
+        {
+            _replacementFile = null;
+            _replaceInputKey = Guid.NewGuid();
+            _isSaving = false;
+        }
+    }
+
+    private void OpenDeleteModal(DocumentListItem document)
+    {
+        _actionMessage = null;
+        _modalError = null;
+        _deleteTarget = document;
+    }
+
+    private async Task DeleteDocumentAsync()
+    {
+        if (_deleteTarget is null || _isSaving)
+        {
+            return;
+        }
+
+        _isSaving = true;
+        _modalError = null;
+        try
+        {
+            var result = await DocumentService.DeleteAsync(_deleteTarget.DocumentId);
+            if (result.Succeeded)
+            {
+                CloseModals();
+                ShowActionResult(true, result.Message);
+                await LoadAsync();
+            }
+            else
+            {
+                _modalError = result.Message;
+            }
+        }
+        catch
+        {
+            _modalError = "The document could not be deleted.";
+        }
+        finally
+        {
+            _isSaving = false;
+        }
+    }
+
+    private void CloseModals()
+    {
+        if (_isSaving)
+        {
+            return;
+        }
+
+        _editTarget = null;
+        _replaceTarget = null;
+        _deleteTarget = null;
+        _replacementFile = null;
+        _modalError = null;
+    }
+
+    private void ShowActionResult(bool succeeded, string message)
+    {
+        _actionSucceeded = succeeded;
+        _actionMessage = message;
+    }
+
+    private static IReadOnlyCollection<string> ParseTags(string tags) => tags
+        .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        .Distinct(StringComparer.OrdinalIgnoreCase)
+        .ToArray();
 
     private static string FormatFileSize(long bytes) => bytes switch
     {
