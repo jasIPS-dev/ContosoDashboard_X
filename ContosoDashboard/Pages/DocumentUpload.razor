@@ -1,0 +1,335 @@
+@page "/documents/upload"
+@attribute [Authorize]
+@inject IDocumentService DocumentService
+@inject IProjectService ProjectService
+@inject ICurrentUserContext CurrentUserContext
+
+<PageTitle>Upload Documents</PageTitle>
+
+<div class="d-flex align-items-center justify-content-between mb-4">
+    <div>
+        <h1 class="h3 mb-1">Upload documents</h1>
+        <p class="text-muted mb-0">Add files to your personal library or an authorized project.</p>
+    </div>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(_pageError))
+{
+    <div class="alert alert-danger" role="alert">@_pageError</div>
+}
+
+<EditForm Model="this" OnSubmit="UploadAsync">
+    <div class="row g-4">
+        <div class="col-lg-8">
+            <section aria-labelledby="files-heading">
+                <div class="d-flex align-items-center justify-content-between mb-2">
+                    <h2 id="files-heading" class="h5 mb-0">Files</h2>
+                    <span class="text-muted small">@_files.Count selected</span>
+                </div>
+
+                <InputFile @key="_inputKey"
+                           OnChange="FilesSelectedAsync"
+                           multiple
+                           accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.jpg,.jpeg,.png"
+                           class="form-control mb-3" />
+
+                @if (_files.Count == 0)
+                {
+                    <div class="border rounded p-4 text-center text-muted">
+                        <span class="bi bi-file-earmark-arrow-up fs-3 d-block mb-2" aria-hidden="true"></span>
+                        No files selected
+                    </div>
+                }
+                else
+                {
+                    <div class="list-group">
+                        @foreach (var file in _files)
+                        {
+                            <div @key="file.Id" class="list-group-item">
+                                <div class="d-flex gap-3 align-items-start">
+                                    <span class="bi bi-file-earmark fs-4 text-secondary" aria-hidden="true"></span>
+                                    <div class="flex-grow-1 min-width-0">
+                                        <div class="d-flex justify-content-between gap-3">
+                                            <div class="text-truncate" title="@file.OriginalFileName">@file.OriginalFileName</div>
+                                            <span class="text-muted text-nowrap small">@FormatFileSize(file.Size)</span>
+                                        </div>
+                                        <label class="form-label small mt-2 mb-1" for="title-@file.Id">Title</label>
+                                        <input id="title-@file.Id"
+                                               class="form-control form-control-sm"
+                                               maxlength="255"
+                                               disabled="@_isUploading"
+                                               @bind="file.Title" />
+                                        <div class="d-flex align-items-center justify-content-between mt-2">
+                                            <span class="small @StatusClass(file.Status)">@file.StatusText</span>
+                                            @if (!_isUploading && file.Status != UploadItemStatus.Succeeded)
+                                            {
+                                                <button type="button"
+                                                        class="btn btn-sm btn-link text-danger p-0"
+                                                        title="Remove file"
+                                                        aria-label="Remove @file.OriginalFileName"
+                                                        @onclick="() => RemoveFile(file)">
+                                                    <span class="bi bi-x-lg" aria-hidden="true"></span>
+                                                </button>
+                                            }
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                }
+            </section>
+        </div>
+
+        <div class="col-lg-4">
+            <section aria-labelledby="metadata-heading">
+                <h2 id="metadata-heading" class="h5 mb-3">Batch metadata</h2>
+
+                <div class="mb-3">
+                    <label class="form-label" for="category">Category</label>
+                    <select id="category" class="form-select" required disabled="@_isUploading" @bind="_category">
+                        <option value="">Select category</option>
+                        @foreach (var category in DocumentCategories.All)
+                        {
+                            <option value="@category">@category</option>
+                        }
+                    </select>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label" for="project">Project</label>
+                    <select id="project" class="form-select" disabled="@_isUploading" @bind="_projectId">
+                        <option value="">Personal</option>
+                        @foreach (var project in _projects)
+                        {
+                            <option value="@project.ProjectId">@project.Name</option>
+                        }
+                    </select>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label" for="description">Description</label>
+                    <textarea id="description"
+                              class="form-control"
+                              rows="4"
+                              maxlength="2000"
+                              disabled="@_isUploading"
+                              @bind="_description"></textarea>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label" for="tags">Tags</label>
+                    <input id="tags"
+                           class="form-control"
+                           maxlength="1019"
+                           disabled="@_isUploading"
+                           @bind="_tags" />
+                </div>
+
+                @if (_isUploading)
+                {
+                    <div class="mb-3" aria-live="polite">
+                        <div class="d-flex justify-content-between small mb-1">
+                            <span>Uploading</span>
+                            <span>@_processedCount / @_files.Count</span>
+                        </div>
+                        <progress class="w-100" max="@_files.Count" value="@_processedCount"></progress>
+                    </div>
+                }
+
+                <button type="submit" class="btn btn-primary w-100" disabled="@(!CanUpload)">
+                    <span class="bi bi-cloud-arrow-up me-2" aria-hidden="true"></span>
+                    @(_isUploading ? "Uploading" : "Upload")
+                </button>
+            </section>
+        </div>
+    </div>
+</EditForm>
+
+@code {
+    [Parameter, SupplyParameterFromQuery(Name = "projectId")]
+    public int? RequestedProjectId { get; set; }
+
+    private const long MaximumFileSizeBytes = 25 * 1024 * 1024;
+    private readonly List<SelectedFile> _files = [];
+    private List<Project> _projects = [];
+    private string _category = string.Empty;
+    private string? _description;
+    private string? _tags;
+    private int? _projectId;
+    private string? _pageError;
+    private bool _isUploading;
+    private int _processedCount;
+    private Guid _inputKey = Guid.NewGuid();
+
+    private bool CanUpload =>
+        !_isUploading &&
+        _files.Any(file => file.Status != UploadItemStatus.Succeeded) &&
+        _files.Where(file => file.Status != UploadItemStatus.Succeeded).All(file => !string.IsNullOrWhiteSpace(file.Title)) &&
+        DocumentCategories.All.Contains(_category);
+
+    protected override async Task OnInitializedAsync()
+    {
+        var currentUser = await CurrentUserContext.GetCurrentUserAsync();
+        if (currentUser is not null)
+        {
+            _projects = await ProjectService.GetUserProjectsAsync(currentUser.UserId);
+            if (RequestedProjectId is int requestedProjectId &&
+                _projects.Any(project => project.ProjectId == requestedProjectId))
+            {
+                _projectId = requestedProjectId;
+            }
+        }
+    }
+
+    private Task FilesSelectedAsync(InputFileChangeEventArgs eventArgs)
+    {
+        _pageError = null;
+        try
+        {
+            foreach (var browserFile in eventArgs.GetMultipleFiles(20))
+            {
+                _files.Add(new SelectedFile
+                {
+                    BrowserFile = browserFile,
+                    OriginalFileName = browserFile.Name,
+                    DeclaredContentType = browserFile.ContentType,
+                    Size = browserFile.Size,
+                    Title = Path.GetFileNameWithoutExtension(browserFile.Name),
+                    Status = UploadItemStatus.Queued,
+                    StatusText = browserFile.Size > MaximumFileSizeBytes ? "Exceeds 25 MB" : "Queued"
+                });
+            }
+        }
+        catch (InvalidOperationException)
+        {
+            _pageError = "Select no more than 20 files at a time.";
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private async Task UploadAsync()
+    {
+        if (!CanUpload)
+        {
+            _pageError = "Select files and complete the required metadata.";
+            return;
+        }
+
+        _pageError = null;
+        _isUploading = true;
+        _processedCount = 0;
+        var tags = ParseTags(_tags);
+
+        try
+        {
+            foreach (var file in _files.Where(file => file.Status != UploadItemStatus.Succeeded))
+            {
+                if (file.BrowserFile is null)
+                {
+                    continue;
+                }
+
+                if (file.Size > MaximumFileSizeBytes)
+                {
+                    file.Status = UploadItemStatus.Failed;
+                    file.StatusText = "The file exceeds the 25 MB limit.";
+                    file.BrowserFile = null;
+                    _processedCount++;
+                    continue;
+                }
+
+                try
+                {
+                    file.Status = UploadItemStatus.Copying;
+                    file.StatusText = "Copying";
+                    StateHasChanged();
+
+                    await using var content = new MemoryStream((int)file.Size);
+                    await file.BrowserFile.OpenReadStream(MaximumFileSizeBytes).CopyToAsync(content);
+                    content.Position = 0;
+                    file.BrowserFile = null;
+                    file.Status = UploadItemStatus.Processing;
+                    file.StatusText = "Validating and scanning";
+                    StateHasChanged();
+
+                    var result = (await DocumentService.UploadAsync([new DocumentUploadRequest
+                    {
+                        Content = content,
+                        OriginalFileName = file.OriginalFileName,
+                        DeclaredContentType = file.DeclaredContentType,
+                        FileSizeBytes = file.Size,
+                        Title = file.Title,
+                        Description = _description,
+                        Category = _category,
+                        ProjectId = _projectId,
+                        Tags = tags
+                    }])).Single();
+
+                    file.Status = result.Succeeded ? UploadItemStatus.Succeeded : UploadItemStatus.Failed;
+                    file.StatusText = result.Message;
+                }
+                catch
+                {
+                    file.BrowserFile = null;
+                    file.Status = UploadItemStatus.Failed;
+                    file.StatusText = "The file could not be uploaded.";
+                }
+                finally
+                {
+                    _processedCount++;
+                    StateHasChanged();
+                }
+            }
+        }
+        finally
+        {
+            _isUploading = false;
+            _inputKey = Guid.NewGuid();
+        }
+    }
+
+    private void RemoveFile(SelectedFile file) => _files.Remove(file);
+
+    private static IReadOnlyCollection<string> ParseTags(string? tags) =>
+        string.IsNullOrWhiteSpace(tags)
+            ? []
+            : tags.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+
+    private static string FormatFileSize(long bytes) => bytes switch
+    {
+        >= 1024 * 1024 => $"{bytes / 1024d / 1024d:N1} MB",
+        >= 1024 => $"{bytes / 1024d:N1} KB",
+        _ => $"{bytes} B"
+    };
+
+    private static string StatusClass(UploadItemStatus status) => status switch
+    {
+        UploadItemStatus.Succeeded => "text-success",
+        UploadItemStatus.Failed => "text-danger",
+        UploadItemStatus.Copying or UploadItemStatus.Processing => "text-primary",
+        _ => "text-muted"
+    };
+
+    private sealed class SelectedFile
+    {
+        public Guid Id { get; } = Guid.NewGuid();
+        public IBrowserFile? BrowserFile { get; set; }
+        public required string OriginalFileName { get; init; }
+        public required string DeclaredContentType { get; init; }
+        public required long Size { get; init; }
+        public required string Title { get; set; }
+        public UploadItemStatus Status { get; set; }
+        public string StatusText { get; set; } = string.Empty;
+    }
+
+    private enum UploadItemStatus
+    {
+        Queued,
+        Copying,
+        Processing,
+        Succeeded,
+        Failed
+    }
+}

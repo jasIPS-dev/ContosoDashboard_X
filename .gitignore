@@ -43,6 +43,11 @@ Generated\ Files/
 # MSTest test Results
 [Tt]est[Rr]esult*/
 [Bb]uild[Ll]og.*
+coverage/
+coverage.*
+
+# Runtime document storage
+ContosoDashboard/AppData/
 
 # NUnit
 *.VisualState.xml

@@ -19,10 +19,10 @@
 
 **Purpose**: Establish test and configuration surfaces without changing document behavior.
 
-- [ ] T001 Create the .NET 10 xUnit test project with a reference to the web project and required test packages in `ContosoDashboard.Tests/ContosoDashboard.Tests.csproj`
-- [ ] T002 [P] Add local upload, staging, deletion-staging, maximum-size, and Defender timeout settings in `ContosoDashboard/appsettings.json`
-- [ ] T003 [P] Add matching development overrides for document storage and scanning in `ContosoDashboard/appsettings.Development.json`
-- [ ] T004 [P] Exclude runtime document storage directories and test artifacts in `.gitignore`
+- [X] T001 Create the .NET 10 xUnit test project with a reference to the web project and required test packages in `ContosoDashboard.Tests/ContosoDashboard.Tests.csproj`
+- [X] T002 [P] Add local upload, staging, deletion-staging, maximum-size, and Defender timeout settings in `ContosoDashboard/appsettings.json`
+- [X] T003 [P] Add matching development overrides for document storage and scanning in `ContosoDashboard/appsettings.Development.json`
+- [X] T004 [P] Exclude runtime document storage directories and test artifacts in `.gitignore`
 
 **Checkpoint**: The test project restores and document infrastructure can be configured without hard-coded environment paths.
 
@@ -34,19 +34,19 @@
 
 **CRITICAL**: No user story implementation begins until this phase is complete.
 
-- [ ] T005 [P] Create the live document entity, category constants, file metadata constraints, and uploader/project navigations in `ContosoDashboard/Models/Document.cs`
-- [ ] T006 [P] Create normalized document tag entity and validation limits in `ContosoDashboard/Models/DocumentTag.cs`
-- [ ] T007 [P] Create direct-user/department document share entity with exclusive-target validation in `ContosoDashboard/Models/DocumentShare.cs`
-- [ ] T008 [P] Create task attachment join entity and uniqueness fields in `ContosoDashboard/Models/DocumentTask.cs`
-- [ ] T009 [P] Create immutable retained activity entity and action constants in `ContosoDashboard/Models/DocumentActivity.cs`
-- [ ] T010 Add document DbSets, relationships, delete behaviors, check constraints, unique constraints, and query/report indexes in `ContosoDashboard/Data/ApplicationDbContext.cs`
-- [ ] T011 [P] Implement configurable relative-key staging, promotion, open, move-for-delete, restore, and cleanup operations behind `IFileStorageService` in `ContosoDashboard/Services/FileStorageService.cs`
-- [ ] T012 [P] Implement `IMalwareScanService` and injectable process execution for fail-closed Windows Defender scanning, timeout, cancellation, and exit mapping in `ContosoDashboard/Services/MalwareScanService.cs`
-- [ ] T013 [P] Add document request/result/filter/sort DTOs that exclude storage keys and physical paths in `ContosoDashboard/Models/DocumentContracts.cs`
-- [ ] T014 Ensure mock login emits valid NameIdentifier, Name, Email, Role, and Department claims in `ContosoDashboard/Pages/Login.cshtml.cs`
-- [ ] T015 Register MVC controllers, document services, storage options, storage implementation, Defender scanner, and controller routes in `ContosoDashboard/Program.cs`
-- [ ] T016 Add reusable authenticated-user parsing for user ID, role, and department claims in `ContosoDashboard/Services/CurrentUserContext.cs`
-- [ ] T017 Create LocalDB-backed integration fixture helpers and isolated test data builders in `ContosoDashboard.Tests/Integration/DocumentDatabaseFixture.cs`
+- [X] T005 [P] Create the live document entity, category constants, file metadata constraints, and uploader/project navigations in `ContosoDashboard/Models/Document.cs`
+- [X] T006 [P] Create normalized document tag entity and validation limits in `ContosoDashboard/Models/DocumentTag.cs`
+- [X] T007 [P] Create direct-user/department document share entity with exclusive-target validation in `ContosoDashboard/Models/DocumentShare.cs`
+- [X] T008 [P] Create task attachment join entity and uniqueness fields in `ContosoDashboard/Models/DocumentTask.cs`
+- [X] T009 [P] Create immutable retained activity entity and action constants in `ContosoDashboard/Models/DocumentActivity.cs`
+- [X] T010 Add document DbSets, relationships, delete behaviors, check constraints, unique constraints, and query/report indexes in `ContosoDashboard/Data/ApplicationDbContext.cs`
+- [X] T011 [P] Implement configurable relative-key staging, promotion, open, move-for-delete, restore, and cleanup operations behind `IFileStorageService` in `ContosoDashboard/Services/FileStorageService.cs`
+- [X] T012 [P] Implement `IMalwareScanService` and injectable process execution for fail-closed Windows Defender scanning, timeout, cancellation, and exit mapping in `ContosoDashboard/Services/MalwareScanService.cs`
+- [X] T013 [P] Add document request/result/filter/sort DTOs that exclude storage keys and physical paths in `ContosoDashboard/Models/DocumentContracts.cs`
+- [X] T014 Ensure mock login emits valid NameIdentifier, Name, Email, Role, and Department claims in `ContosoDashboard/Pages/Login.cshtml.cs`
+- [X] T015 Register MVC controllers, document services, storage options, storage implementation, Defender scanner, and controller routes in `ContosoDashboard/Program.cs`
+- [X] T016 Add reusable authenticated-user parsing for user ID, role, and department claims in `ContosoDashboard/Services/CurrentUserContext.cs`
+- [X] T017 Create LocalDB-backed integration fixture helpers and isolated test data builders in `ContosoDashboard.Tests/Integration/DocumentDatabaseFixture.cs`
 
 **Checkpoint**: A clean LocalDB can create the document schema, services resolve through DI, storage/scanning contracts are usable, and no document content is publicly served.
 
@@ -60,17 +60,17 @@
 
 ### Tests for User Story 1
 
-- [ ] T018 [P] [US1] Add red tests for extension, MIME, signature, 25 MB, required metadata, category, and tag validation in `ContosoDashboard.Tests/Unit/Services/DocumentValidationServiceTests.cs`
-- [ ] T019 [P] [US1] Add red tests for clean/threat/error/timeout Defender result mapping and fail-closed behavior in `ContosoDashboard.Tests/Unit/Services/MalwareScanServiceTests.cs`
-- [ ] T020 [P] [US1] Add red tests for stage-scan-promote-persist ordering, project authorization, mixed batch outcomes, and file/database compensation in `ContosoDashboard.Tests/Integration/Services/DocumentUploadServiceTests.cs`
+- [X] T018 [P] [US1] Add red tests for extension, MIME, signature, 25 MB, required metadata, category, and tag validation in `ContosoDashboard.Tests/Unit/Services/DocumentValidationServiceTests.cs`
+- [X] T019 [P] [US1] Add red tests for clean/threat/error/timeout Defender result mapping and fail-closed behavior in `ContosoDashboard.Tests/Unit/Services/MalwareScanServiceTests.cs`
+- [X] T020 [P] [US1] Add red tests for stage-scan-promote-persist ordering, project authorization, mixed batch outcomes, and file/database compensation in `ContosoDashboard.Tests/Integration/Services/DocumentUploadServiceTests.cs`
 
 ### Implementation for User Story 1
 
-- [ ] T021 [US1] Implement supported extension/MIME/signature validation, metadata validation, and safe title/tag normalization in `ContosoDashboard/Services/DocumentValidationService.cs`
-- [ ] T022 [US1] Implement `IDocumentService` upload orchestration with project membership checks, sequential per-file processing, Defender gating, compensation, and Upload activity insertion in `ContosoDashboard/Services/DocumentService.cs`
-- [ ] T023 [US1] Build the authenticated multi-file upload page with bounded MemoryStream handoff, per-file editable titles, shared metadata, progress/results, `@key` reset, and browser-file cleanup in `ContosoDashboard/Pages/DocumentUpload.razor`
-- [ ] T024 [US1] Add the Documents navigation entry and upload command in `ContosoDashboard/Shared/NavMenu.razor`
-- [ ] T025 [US1] Run the US1 tests and verify the secure upload scenarios from `specs/001-document-upload-management/quickstart.md`
+- [X] T021 [US1] Implement supported extension/MIME/signature validation, metadata validation, and safe title/tag normalization in `ContosoDashboard/Services/DocumentValidationService.cs`
+- [X] T022 [US1] Implement `IDocumentService` upload orchestration with project membership checks, sequential per-file processing, Defender gating, compensation, and Upload activity insertion in `ContosoDashboard/Services/DocumentService.cs`
+- [X] T023 [US1] Build the authenticated multi-file upload page with bounded MemoryStream handoff, per-file editable titles, shared metadata, progress/results, `@key` reset, and browser-file cleanup in `ContosoDashboard/Pages/DocumentUpload.razor`
+- [X] T024 [US1] Add the Documents navigation entry and upload command in `ContosoDashboard/Shared/NavMenu.razor`
+- [X] T025 [US1] Run the US1 tests and verify the secure upload scenarios from `specs/001-document-upload-management/quickstart.md`
 
 **Checkpoint**: User Story 1 is a deployable MVP: secure personal/project uploads work independently and failed files leave no live metadata or storage artifacts.
 
@@ -84,15 +84,15 @@
 
 ### Tests for User Story 2
 
-- [ ] T026 [P] [US2] Add red LocalDB tests for owner, project, direct-share, department-share, Team Lead, Project Manager, and Administrator list/search isolation in `ContosoDashboard.Tests/Integration/Authorization/DocumentQueryAuthorizationTests.cs`
-- [ ] T027 [P] [US2] Add red tests for title/description/tag/uploader/project search, category/project/date filters, sort directions, result bounds, and 500-document timing in `ContosoDashboard.Tests/Integration/Services/DocumentSearchTests.cs`
+- [X] T026 [P] [US2] Add red LocalDB tests for owner, project, direct-share, department-share, Team Lead, Project Manager, and Administrator list/search isolation in `ContosoDashboard.Tests/Integration/Authorization/DocumentQueryAuthorizationTests.cs`
+- [X] T027 [P] [US2] Add red tests for title/description/tag/uploader/project search, category/project/date filters, sort directions, result bounds, and 500-document timing in `ContosoDashboard.Tests/Integration/Services/DocumentSearchTests.cs`
 
 ### Implementation for User Story 2
 
-- [ ] T028 [US2] Implement no-tracking projected My Documents, project, shared, filtered, sorted, and escaped search queries with SQL-side authorization in `ContosoDashboard/Services/DocumentService.cs`
-- [ ] T029 [US2] Build the authenticated documents page with My/Project/Shared tabs, search, filters, sort controls, stable loading/empty/error states, and capability-aware actions in `ContosoDashboard/Pages/Documents.razor`
-- [ ] T030 [US2] Add the authorized project documents section and project-manager upload entry point in `ContosoDashboard/Pages/ProjectDetails.razor`
-- [ ] T031 [US2] Run the US2 tests and verify list/search isolation and performance scenarios from `specs/001-document-upload-management/quickstart.md`
+- [X] T028 [US2] Implement no-tracking projected My Documents, project, shared, filtered, sorted, and escaped search queries with SQL-side authorization in `ContosoDashboard/Services/DocumentService.cs`
+- [X] T029 [US2] Build the authenticated documents page with My/Project/Shared tabs, search, filters, sort controls, stable loading/empty/error states, and capability-aware actions in `ContosoDashboard/Pages/Documents.razor`
+- [X] T030 [US2] Add the authorized project documents section and project-manager upload entry point in `ContosoDashboard/Pages/ProjectDetails.razor`
+- [X] T031 [US2] Run the US2 tests and verify list/search isolation and performance scenarios from `specs/001-document-upload-management/quickstart.md`
 
 **Checkpoint**: User Story 2 independently delivers permission-safe document discovery without requiring edit/delete/share/report workflows.
 

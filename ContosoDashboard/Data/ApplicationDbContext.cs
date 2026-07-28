@@ -17,6 +17,11 @@ public class ApplicationDbContext : DbContext
     public DbSet<Notification> Notifications { get; set; } = null!;
     public DbSet<ProjectMember> ProjectMembers { get; set; } = null!;
     public DbSet<Announcement> Announcements { get; set; } = null!;
+    public DbSet<Document> Documents { get; set; } = null!;
+    public DbSet<DocumentTag> DocumentTags { get; set; } = null!;
+    public DbSet<DocumentShare> DocumentShares { get; set; } = null!;
+    public DbSet<DocumentTask> DocumentTasks { get; set; } = null!;
+    public DbSet<DocumentActivity> DocumentActivities { get; set; } = null!;
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -64,8 +69,93 @@ public class ApplicationDbContext : DbContext
             .HasIndex(u => u.Email)
             .IsUnique();
 
+        ConfigureDocuments(modelBuilder);
+
         // Seed initial data
         SeedData(modelBuilder);
+    }
+
+    private static void ConfigureDocuments(ModelBuilder modelBuilder)
+    {
+        var document = modelBuilder.Entity<Document>();
+        document.HasOne(d => d.UploadedByUser)
+            .WithMany()
+            .HasForeignKey(d => d.UploadedByUserId)
+            .OnDelete(DeleteBehavior.Restrict);
+        document.HasOne(d => d.Project)
+            .WithMany()
+            .HasForeignKey(d => d.ProjectId)
+            .OnDelete(DeleteBehavior.Restrict);
+        document.HasIndex(d => d.StorageKey).IsUnique();
+        document.HasIndex(d => new { d.UploadedByUserId, d.UploadedAtUtc });
+        document.HasIndex(d => new { d.ProjectId, d.UploadedAtUtc });
+        document.HasIndex(d => new { d.Category, d.UploadedAtUtc });
+        document.HasIndex(d => d.Title);
+        document.ToTable(table => table.HasCheckConstraint(
+            "CK_Documents_FileSizeBytes",
+            "[FileSizeBytes] > 0 AND [FileSizeBytes] <= 26214400"));
+
+        var tag = modelBuilder.Entity<DocumentTag>();
+        tag.HasOne(t => t.Document)
+            .WithMany(d => d.Tags)
+            .HasForeignKey(t => t.DocumentId)
+            .OnDelete(DeleteBehavior.Cascade);
+        tag.HasIndex(t => new { t.DocumentId, t.NormalizedValue }).IsUnique();
+        tag.HasIndex(t => t.NormalizedValue);
+
+        var share = modelBuilder.Entity<DocumentShare>();
+        share.HasOne(s => s.Document)
+            .WithMany(d => d.Shares)
+            .HasForeignKey(s => s.DocumentId)
+            .OnDelete(DeleteBehavior.Cascade);
+        share.HasOne(s => s.RecipientUser)
+            .WithMany()
+            .HasForeignKey(s => s.RecipientUserId)
+            .OnDelete(DeleteBehavior.Restrict);
+        share.HasOne(s => s.SharedByUser)
+            .WithMany()
+            .HasForeignKey(s => s.SharedByUserId)
+            .OnDelete(DeleteBehavior.Restrict);
+        share.HasIndex(s => new { s.DocumentId, s.RecipientUserId })
+            .IsUnique()
+            .HasFilter("[RecipientUserId] IS NOT NULL");
+        share.HasIndex(s => new { s.DocumentId, s.RecipientDepartment })
+            .IsUnique()
+            .HasFilter("[RecipientDepartment] IS NOT NULL");
+        share.HasIndex(s => new { s.RecipientUserId, s.DocumentId });
+        share.HasIndex(s => new { s.RecipientDepartment, s.DocumentId });
+        share.ToTable(table => table.HasCheckConstraint(
+            "CK_DocumentShares_ExclusiveTarget",
+            "([RecipientUserId] IS NOT NULL AND [RecipientDepartment] IS NULL) OR ([RecipientUserId] IS NULL AND [RecipientDepartment] IS NOT NULL)"));
+
+        var documentTask = modelBuilder.Entity<DocumentTask>();
+        documentTask.HasOne(dt => dt.Document)
+            .WithMany(d => d.DocumentTasks)
+            .HasForeignKey(dt => dt.DocumentId)
+            .OnDelete(DeleteBehavior.Cascade);
+        documentTask.HasOne(dt => dt.Task)
+            .WithMany()
+            .HasForeignKey(dt => dt.TaskId)
+            .OnDelete(DeleteBehavior.Restrict);
+        documentTask.HasOne(dt => dt.AttachedByUser)
+            .WithMany()
+            .HasForeignKey(dt => dt.AttachedByUserId)
+            .OnDelete(DeleteBehavior.Restrict);
+        documentTask.HasIndex(dt => new { dt.DocumentId, dt.TaskId }).IsUnique();
+        documentTask.HasIndex(dt => dt.TaskId);
+
+        var activity = modelBuilder.Entity<DocumentActivity>();
+        activity.HasOne(a => a.ActorUser)
+            .WithMany()
+            .HasForeignKey(a => a.ActorUserId)
+            .OnDelete(DeleteBehavior.Restrict);
+        activity.HasIndex(a => new { a.DocumentId, a.OccurredAtUtc });
+        activity.HasIndex(a => new { a.Action, a.OccurredAtUtc });
+        activity.HasIndex(a => new { a.UploaderUserIdSnapshot, a.OccurredAtUtc });
+        activity.HasIndex(a => new { a.ContentTypeSnapshot, a.OccurredAtUtc });
+        activity.ToTable(table => table.HasCheckConstraint(
+            "CK_DocumentActivities_Action",
+            "[Action] IN ('Upload', 'Download', 'Delete', 'Share')"));
     }
 
     private void SeedData(ModelBuilder modelBuilder)

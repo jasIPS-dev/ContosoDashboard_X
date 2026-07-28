@@ -5,6 +5,7 @@
 @using System.Security.Claims
 @attribute [Authorize]
 @inject IProjectService ProjectService
+@inject IDocumentService DocumentService
 @inject NavigationManager NavigationManager
 @inject AuthenticationStateProvider AuthenticationStateProvider
 
@@ -151,6 +152,50 @@
                         }
                     </div>
                 </div>
+
+                <div class="card mt-4">
+                    <div class="card-header d-flex align-items-center justify-content-between">
+                        <h5 class="mb-0">Documents</h5>
+                        @if (project.ProjectManagerId == currentUserId)
+                        {
+                            <a class="btn btn-sm btn-primary" href="/documents/upload?projectId=@project.ProjectId">
+                                <span class="bi bi-cloud-arrow-up me-1" aria-hidden="true"></span>Upload
+                            </a>
+                        }
+                    </div>
+                    <div class="card-body p-0">
+                        @if (projectDocuments.Count == 0)
+                        {
+                            <p class="text-muted p-3 mb-0">No documents have been added to this project.</p>
+                        }
+                        else
+                        {
+                            <div class="table-responsive">
+                                <table class="table table-hover align-middle mb-0">
+                                    <thead>
+                                        <tr>
+                                            <th>Title</th>
+                                            <th>Category</th>
+                                            <th>Uploader</th>
+                                            <th>Uploaded</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (var document in projectDocuments)
+                                        {
+                                            <tr @key="document.DocumentId">
+                                                <td>@document.Title</td>
+                                                <td>@document.Category</td>
+                                                <td>@document.UploadedByName</td>
+                                                <td>@document.UploadedAtUtc.ToLocalTime().ToString("MMM d, yyyy")</td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                        }
+                    </div>
+                </div>
             </div>
 
             <div class="col-md-4">
@@ -237,6 +282,7 @@
     public int ProjectId { get; set; }
 
     private Project? project;
+    private IReadOnlyList<DocumentListItem> projectDocuments = [];
     private int currentUserId = 0;
 
     protected override async Task OnInitializedAsync()
@@ -253,6 +299,15 @@
         if (currentUserId > 0)
         {
             project = await ProjectService.GetProjectByIdAsync(ProjectId, currentUserId);
+            if (project is not null)
+            {
+                projectDocuments = await DocumentService.SearchAsync(new DocumentQuery
+                {
+                    View = DocumentView.Project,
+                    ProjectId = ProjectId,
+                    MaximumResults = 100
+                });
+            }
         }
         
         if (project == null)

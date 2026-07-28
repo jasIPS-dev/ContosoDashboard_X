@@ -1,0 +1,260 @@
+@page "/documents"
+@attribute [Authorize]
+@inject IDocumentService DocumentService
+
+<PageTitle>Documents</PageTitle>
+
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
+    <div>
+        <h1 class="h3 mb-1">Documents</h1>
+        <p class="text-muted mb-0">Browse the files available to you.</p>
+    </div>
+    <a class="btn btn-primary" href="/documents/upload">
+        <span class="bi bi-cloud-arrow-up me-2" aria-hidden="true"></span>Upload
+    </a>
+</div>
+
+<div class="border-bottom mb-3">
+    <div class="nav nav-tabs border-0" role="tablist" aria-label="Document views">
+        @foreach (var tab in Tabs)
+        {
+            <button type="button"
+                    class="nav-link @(tab.View == _view ? "active" : null)"
+                    role="tab"
+                    aria-selected="@(tab.View == _view)"
+                    @onclick="() => ChangeViewAsync(tab.View)">
+                @tab.Label
+            </button>
+        }
+    </div>
+</div>
+
+<form @onsubmit="SearchAsync" @onsubmit:preventDefault class="row g-2 align-items-end mb-3">
+    <div class="col-12 col-lg-4">
+        <label class="form-label" for="document-search">Search</label>
+        <div class="input-group">
+            <span class="input-group-text"><span class="bi bi-search" aria-hidden="true"></span></span>
+            <input id="document-search" class="form-control" @bind="_search" placeholder="Title, tag, uploader, or project" />
+        </div>
+    </div>
+    <div class="col-6 col-lg-2">
+        <label class="form-label" for="category-filter">Category</label>
+        <select id="category-filter" class="form-select" @bind="_category">
+            <option value="">All categories</option>
+            @foreach (var category in DocumentCategories.All)
+            {
+                <option value="@category">@category</option>
+            }
+        </select>
+    </div>
+    <div class="col-6 col-lg-2">
+        <label class="form-label" for="project-filter">Project</label>
+        <select id="project-filter" class="form-select" @bind="_projectId">
+            <option value="">All projects</option>
+            @foreach (var project in _projectOptions)
+            {
+                <option value="@project.Id">@project.Name</option>
+            }
+        </select>
+    </div>
+    <div class="col-6 col-lg-2">
+        <label class="form-label" for="sort-field">Sort</label>
+        <select id="sort-field" class="form-select" @bind="_sortField">
+            <option value="@DocumentSortField.UploadedAt">Upload date</option>
+            <option value="@DocumentSortField.Title">Title</option>
+            <option value="@DocumentSortField.Category">Category</option>
+            <option value="@DocumentSortField.FileSize">File size</option>
+        </select>
+    </div>
+    <div class="col-3 col-lg-1">
+        <label class="form-label" for="sort-direction">Order</label>
+        <select id="sort-direction" class="form-select" @bind="_sortDirection">
+            <option value="@SortDirection.Descending">Desc</option>
+            <option value="@SortDirection.Ascending">Asc</option>
+        </select>
+    </div>
+    <div class="col-3 col-lg-1">
+        <button type="submit" class="btn btn-outline-primary w-100" disabled="@_isLoading">Apply</button>
+    </div>
+    <div class="col-6 col-lg-2">
+        <label class="form-label" for="from-date">From</label>
+        <input id="from-date" type="date" class="form-control" @bind="_uploadedFrom" />
+    </div>
+    <div class="col-6 col-lg-2">
+        <label class="form-label" for="to-date">To</label>
+        <input id="to-date" type="date" class="form-control" @bind="_uploadedTo" />
+    </div>
+</form>
+
+@if (!string.IsNullOrWhiteSpace(_error))
+{
+    <div class="alert alert-danger" role="alert">@_error</div>
+}
+
+<section aria-live="polite" aria-busy="@_isLoading" style="min-height: 20rem;">
+    @if (_isLoading)
+    {
+        <div class="d-flex align-items-center justify-content-center py-5 text-muted">
+            <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Loading documents
+        </div>
+    }
+    else if (_documents.Count == 0)
+    {
+        <div class="border rounded p-5 text-center text-muted">
+            <span class="bi bi-folder2-open fs-2 d-block mb-2" aria-hidden="true"></span>
+            No documents match this view.
+        </div>
+    }
+    else
+    {
+        <div class="table-responsive border rounded">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>Title</th>
+                        <th>Category</th>
+                        <th>Project</th>
+                        <th>Uploader</th>
+                        <th>Uploaded</th>
+                        <th class="text-end">Size</th>
+                        <th>Access</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var document in _documents)
+                    {
+                        <tr @key="document.DocumentId">
+                            <td>
+                                <span class="bi bi-file-earmark me-2 text-secondary" aria-hidden="true"></span>
+                                <strong>@document.Title</strong>
+                            </td>
+                            <td>@document.Category</td>
+                            <td>
+                                @if (document.ProjectId is int projectId)
+                                {
+                                    <a href="/projects/@projectId">@document.ProjectName</a>
+                                }
+                                else
+                                {
+                                    <span class="text-muted">Personal</span>
+                                }
+                            </td>
+                            <td>@document.UploadedByName</td>
+                            <td>@document.UploadedAtUtc.ToLocalTime().ToString("MMM d, yyyy")</td>
+                            <td class="text-end text-nowrap">@FormatFileSize(document.FileSizeBytes)</td>
+                            <td><span class="badge @AccessClass(document)">@AccessLabel(document)</span></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>
+
+@code {
+    private static readonly (DocumentView View, string Label)[] Tabs =
+    [
+        (DocumentView.Mine, "My Documents"),
+        (DocumentView.Project, "Project Documents"),
+        (DocumentView.Shared, "Shared with Me")
+    ];
+
+    private IReadOnlyList<DocumentListItem> _documents = [];
+    private IReadOnlyList<ProjectOption> _projectOptions = [];
+    private DocumentView _view = DocumentView.Mine;
+    private string? _search;
+    private string? _category;
+    private int? _projectId;
+    private DateTime? _uploadedFrom;
+    private DateTime? _uploadedTo;
+    private DocumentSortField _sortField = DocumentSortField.UploadedAt;
+    private SortDirection _sortDirection = SortDirection.Descending;
+    private bool _isLoading;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var projectDocuments = await DocumentService.SearchAsync(new DocumentQuery
+            {
+                View = DocumentView.Project,
+                MaximumResults = 500
+            });
+            _projectOptions = projectDocuments
+                .Where(document => document.ProjectId.HasValue)
+                .Select(document => new ProjectOption(document.ProjectId!.Value, document.ProjectName!))
+                .Distinct()
+                .OrderBy(project => project.Name)
+                .ToArray();
+        }
+        catch
+        {
+            _projectOptions = [];
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task ChangeViewAsync(DocumentView view)
+    {
+        _view = view;
+        _projectId = null;
+        await LoadAsync();
+    }
+
+    private Task SearchAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _isLoading = true;
+        _error = null;
+        try
+        {
+            _documents = await DocumentService.SearchAsync(new DocumentQuery
+            {
+                View = _view,
+                Search = _search,
+                Category = _category,
+                ProjectId = _projectId,
+                UploadedFromUtc = _uploadedFrom?.ToUniversalTime(),
+                UploadedToUtc = _uploadedTo?.Date.AddDays(1).AddTicks(-1).ToUniversalTime(),
+                SortBy = _sortField,
+                Direction = _sortDirection,
+                MaximumResults = 100
+            });
+        }
+        catch
+        {
+            _documents = [];
+            _error = "Documents could not be loaded.";
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private static string AccessLabel(DocumentListItem document) => document switch
+    {
+        { CanDelete: true } => "Manage",
+        { CanEditMetadata: true } => "Edit metadata",
+        _ => "Read only"
+    };
+
+    private static string AccessClass(DocumentListItem document) => document switch
+    {
+        { CanDelete: true } => "text-bg-primary",
+        { CanEditMetadata: true } => "text-bg-info",
+        _ => "text-bg-secondary"
+    };
+
+    private static string FormatFileSize(long bytes) => bytes switch
+    {
+        >= 1024 * 1024 => $"{bytes / 1024d / 1024d:N1} MB",
+        >= 1024 => $"{bytes / 1024d:N1} KB",
+        _ => $"{bytes} B"
+    };
+
+    private sealed record ProjectOption(int Id, string Name);
+}
